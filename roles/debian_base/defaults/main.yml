@@ -1,0 +1,19 @@
+# roles/debian_base/defaults/main.yml
+---
+# UFW defaults
+ufw_default_incoming: deny
+ufw_default_outgoing: allow
+
+# Always-open inbound ports
+ufw_base_rules:
+  - { port: "22", proto: tcp, comment: "SSH" }
+
+# Unattended-upgrades
+unattended_upgrades_mail: ""          # empty = no mail (mail-to-root disabled per design)
+unattended_upgrades_reboot: false     # never auto-reboot
+unattended_upgrades_reboot_time: "02:00"
+
+# rsyslog
+rsyslog_target_host:     "{{ log_server_ip }}"
+rsyslog_target_port:     "{{ graylog.port }}"
+rsyslog_target_protocol: "{{ graylog.protocol }}"

@@ -1,0 +1,121 @@
+# roles/debian_base/tasks/main.yml
+# Idempotent base hardening applied to all Debian LXC containers and VMs.
+# fail2ban is excluded per design decision. Re-add when needed.
+---
+
+# ── UFW ───────────────────────────────────────────────────────────────────────
+
+- name: Install UFW
+  ansible.builtin.apt:
+    name:            ufw
+    state:           present
+    update_cache:    true
+    cache_valid_time: "{{ apt_cache_valid_time }}"
+  tags: [base, base_ufw]
+
+- name: Set UFW default incoming policy to deny
+  community.general.ufw:
+    direction: incoming
+    policy:    "{{ ufw_default_incoming }}"
+  tags: [base, base_ufw]
+
+- name: Set UFW default outgoing policy to allow
+  community.general.ufw:
+    direction: outgoing
+    policy:    "{{ ufw_default_outgoing }}"
+  tags: [base, base_ufw]
+
+- name: Open base UFW rules
+  community.general.ufw:
+    rule:    allow
+    port:    "{{ item.port }}"
+    proto:   "{{ item.proto }}"
+    comment: "{{ item.comment }}"
+  loop: "{{ ufw_base_rules }}"
+  tags: [base, base_ufw]
+
+- name: Enable UFW
+  community.general.ufw:
+    state: enabled
+  tags: [base, base_ufw]
+
+# ── Unattended upgrades ───────────────────────────────────────────────────────
+
+- name: Install unattended-upgrades and apt-listchanges
+  ansible.builtin.apt:
+    name:
+      - unattended-upgrades
+      - apt-listchanges
+    state:           present
+    cache_valid_time: "{{ apt_cache_valid_time }}"
+  tags: [base, base_upgrades]
+
+- name: Configure unattended-upgrades
+  ansible.builtin.copy:
+    dest:  /etc/apt/apt.conf.d/50unattended-upgrades
+    owner: root
+    group: root
+    mode:  '0644'
+    content: |
+      // Managed by Ansible — do not edit manually
+      Unattended-Upgrade::Allowed-Origins {
+          "${distro_id}:${distro_codename}";
+          "${distro_id}:${distro_codename}-security";
+          "${distro_id}ESMApps:${distro_codename}-apps-security";
+          "${distro_id}ESM:${distro_codename}-infra-security";
+      };
+      Unattended-Upgrade::Mail "{{ unattended_upgrades_mail }}";
+      Unattended-Upgrade::MailReport "on-change";
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+      Unattended-Upgrade::Automatic-Reboot "{{ unattended_upgrades_reboot | lower }}";
+      Unattended-Upgrade::Automatic-Reboot-Time "{{ unattended_upgrades_reboot_time }}";
+  tags: [base, base_upgrades]
+
+- name: Enable periodic unattended upgrades
+  ansible.builtin.copy:
+    dest:  /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode:  '0644'
+    content: |
+      // Managed by Ansible — do not edit manually
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Download-Upgradeable-Packages "1";
+      APT::Periodic::AutocleanInterval "7";
+      APT::Periodic::Unattended-Upgrade "1";
+  tags: [base, base_upgrades]
+
+# ── rsyslog → Graylog ─────────────────────────────────────────────────────────
+
+- name: Install rsyslog
+  ansible.builtin.apt:
+    name:            rsyslog
+    state:           present
+    cache_valid_time: "{{ apt_cache_valid_time }}"
+  tags: [base, base_rsyslog]
+
+- name: Configure rsyslog to forward to Graylog
+  ansible.builtin.copy:
+    dest:  /etc/rsyslog.d/99-graylog.conf
+    owner: root
+    group: root
+    mode:  '0644'
+    content: |
+      # Managed by Ansible — do not edit manually
+      # Forward all logs to Graylog via {{ rsyslog_target_protocol | upper }}
+      {% if rsyslog_target_protocol | lower == 'tcp' %}
+      *.* @@{{ rsyslog_target_host }}:{{ rsyslog_target_port }}
+      {% else %}
+      *.* @{{ rsyslog_target_host }}:{{ rsyslog_target_port }}
+      {% endif %}
+  notify: Restart rsyslog
+  tags: [base, base_rsyslog]
+
+- name: Ensure rsyslog is enabled and started
+  ansible.builtin.systemd:
+    name:    rsyslog
+    enabled: true
+    state:   started
+  tags: [base, base_rsyslog]
+
+

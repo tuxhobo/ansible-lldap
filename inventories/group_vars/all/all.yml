@@ -1,0 +1,27 @@
+# inventories/group_vars/all.yml
+---
+ansible_user: ansible
+# ansible_connection: ssh
+ansible_ssh_private_key_file: /home/ted/.ssh/ansible_pbs_key
+
+timezone: America/New_York
+ntp_servers:
+- 0.pool.ntp.org
+- 1.pool.ntp.org
+
+dns_servers:
+- 10.0.0.10 # pihole primary
+- 1.1.1.1 # fallback
+
+# Resolved from inventory — do not hardcode IPs here
+log_server_ip: "{{ hostvars[groups['log_servers'][0]]['ansible_host'] }}"
+gotify_host: "{{ hostvars['gotify']['ansible_host'] }}"
+gotify_port: 80
+gotify_enabled: true
+
+# Graylog syslog input — consumed by debian_base rsyslog config
+graylog:
+  bind_address: 10.0.0.104 # informational only — matches log_server_ip
+  type: syslog
+  port: 514
+  protocol: udp

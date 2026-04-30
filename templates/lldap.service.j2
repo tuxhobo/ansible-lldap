@@ -1,0 +1,30 @@
+# templates/lldap.service.j2
+# Managed by Ansible — do not edit manually
+
+[Unit]
+Description=lldap - Lightweight LDAP server
+Documentation=https://github.com/lldap/lldap
+After=network.target
+Wants=network.target
+OnFailure=notify-gotify@%n.service
+
+[Service]
+Type=simple
+User=lldap
+Group=lldap
+ExecStart={{ lldap_install_dir }}/lldap run --config-file {{ lldap_config_dir }}/lldap_config.toml
+WorkingDirectory={{ lldap_data_dir }}
+
+Restart=on-failure
+RestartSec=5
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths={{ lldap_data_dir }}
+ProtectHome=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

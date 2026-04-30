@@ -1,0 +1,14 @@
+# inventories/host_vars/lldap.yml
+# All topology values for the lldap LXC container.
+# These are consumed by the proxmox_lxc role.
+---
+lxc_vmid: 1008009
+lxc_hostname: lldap
+lxc_ip: "10.0.0.9/24"
+lxc_gateway: "10.0.0.1"
+
+# Resource overrides — lldap is lightweight, defaults from group_vars/lxc.yml are fine.
+# Uncomment and adjust only if needed:
+# lxc_memory: 512
+# lxc_cores: 1
+# lxc_disk: "8"

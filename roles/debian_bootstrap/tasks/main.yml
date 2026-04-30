@@ -1,0 +1,104 @@
+# roles/debian_bootstrap/tasks/main.yml
+# Runs as root on a freshly created LXC container.
+# Goal: leave the container in a state where all subsequent plays can connect
+# as ansible_user with key auth and passwordless sudo.
+#
+# This role is intentionally not idempotent on re-run against an already-
+# bootstrapped host — it will still converge correctly, but bootstrap_verify
+# is the gate that confirms it actually worked.
+---
+
+- name: Wait for container SSH to be available
+  ansible.builtin.wait_for_connection:
+    timeout: 60
+    delay:   5
+  tags: [bootstrap, bootstrap_wait]
+
+- name: Gather minimal facts
+  ansible.builtin.setup:
+    gather_subset: ["!all", "min"]
+  tags: [bootstrap, bootstrap_apt]
+
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache:     true
+    cache_valid_time: 0
+  tags: [bootstrap, bootstrap_apt]
+
+- name: Install bootstrap packages
+  ansible.builtin.apt:
+    name:  "{{ bootstrap_base_packages }}"
+    state: present
+  tags: [bootstrap, bootstrap_apt]
+
+- name: Set hostname
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname }}"
+  tags: [bootstrap, bootstrap_hostname]
+
+- name: Ensure 127.0.1.1 maps to hostname in /etc/hosts
+  ansible.builtin.lineinfile:
+    path:   /etc/hosts
+    regexp: "^127\\.0\\.1\\.1"
+    line:   "127.0.1.1  {{ inventory_hostname }}"
+    state:  present
+  tags: [bootstrap, bootstrap_hostname]
+
+- name: Set timezone
+  community.general.timezone:
+    name: "{{ timezone }}"
+  tags: [bootstrap, bootstrap_timezone]
+
+- name: Create ansible group
+  ansible.builtin.group:
+    name:   ansible
+    state:  present
+    system: false
+  tags: [bootstrap, bootstrap_user]
+
+- name: Create ansible user
+  ansible.builtin.user:
+    name:        ansible
+    group:       ansible
+    shell:       /bin/bash
+    create_home: true
+    state:       present
+  tags: [bootstrap, bootstrap_user]
+
+- name: Read SSH public key from control node
+  ansible.builtin.set_fact:
+    ansible_pubkey: "{{ lookup('file', ansible_ssh_public_key_file) }}"
+  tags: [bootstrap, bootstrap_user]
+
+- name: Deploy SSH authorized key for ansible user
+  ansible.posix.authorized_key:
+    user:  ansible
+    key:   "{{ ansible_pubkey }}"
+    state: present
+  tags: [bootstrap, bootstrap_user]
+
+- name: Configure passwordless sudo for ansible user
+  ansible.builtin.copy:
+    dest:    /etc/sudoers.d/ansible
+    content: "ansible ALL=(ALL) NOPASSWD:ALL\n"
+    owner:   root
+    group:   root
+    mode:    '0440'
+    validate: /usr/sbin/visudo -cf %s
+  tags: [bootstrap, bootstrap_sudo]
+
+- name: Verify ansible SSH login works
+  ansible.builtin.command:
+    cmd: >
+      ssh
+      -i {{ ansible_ssh_private_key_file | default('/home/ted/.ssh/ansible_pbs_key') }}
+      -o StrictHostKeyChecking=no
+      -o BatchMode=yes
+      ansible@{{ ansible_host }}
+      "echo ok"
+  delegate_to: localhost
+  become:      false
+  register:    _ssh_verify
+  changed_when: false
+  failed_when:  _ssh_verify.stdout | trim != "ok"
+  tags: [bootstrap, bootstrap_verify]

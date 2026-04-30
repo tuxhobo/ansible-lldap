@@ -1,0 +1,6 @@
+# roles/debian_base/handlers/main.yml
+---
+- name: Restart rsyslog
+  ansible.builtin.systemd:
+    name:  rsyslog
+    state: restarted

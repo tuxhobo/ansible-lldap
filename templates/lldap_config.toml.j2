@@ -1,0 +1,46 @@
+# templates/lldap_config.toml.j2
+# Managed by Ansible — do not edit manually
+
+## Verbose logging (true/false)
+#verbose=false
+verbose=true
+
+## The host and port for the LDAP server
+ldap_host = "0.0.0.0"
+ldap_port = {{ lldap_ldap_port }}
+
+## The host and port for the HTTP server (web UI + REST API)
+http_host = "0.0.0.0"
+http_port = {{ lldap_http_port }}
+
+## The public URL of the server, for password reset links
+http_url = "http://{{ ansible_host }}:{{ lldap_http_port }}"
+
+## Base DN for the LDAP directory
+ldap_base_dn = "{{ lldap_base_dn }}"
+
+## Admin credentials
+ldap_user_dn = "{{ lldap_admin_user }}"
+ldap_user_pass = "{{ lldap_admin_password }}"
+
+## JWT secret for web UI sessions
+jwt_secret = "{{ lldap_jwt_secret }}"
+
+## Database location
+database_url = "{{ lldap_database_url }}"
+
+## Data directory (for keys etc.)
+key_file = "{{ lldap_data_dir }}/private_key"
+
+{% if lldap_smtp_enable %}
+## SMTP configuration
+[smtp_options]
+enable_password_reset = true
+server = "{{ lldap_smtp_server }}"
+port = {{ lldap_smtp_port }}
+user = "{{ lldap_smtp_user }}"
+password = "{{ lldap_smtp_password }}"
+from = "{{ lldap_smtp_from }}"
+{% else %}
+## SMTP disabled — password reset via email not available
+{% endif %}

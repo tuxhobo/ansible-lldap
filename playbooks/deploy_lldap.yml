@@ -1,0 +1,241 @@
+# playbooks/deploy_lldap.yml
+# Deploys the lldap LXC container on lala008 and configures the lldap service.
+#
+# Usage:
+#   Full deploy (operational):
+#     ansible-playbook playbooks/deploy_lldap.yml
+#
+#   By phase (development/troubleshooting):
+#     ansible-playbook playbooks/deploy_lldap.yml --tags provision
+#     ansible-playbook playbooks/deploy_lldap.yml --tags bootstrap
+#     ansible-playbook playbooks/deploy_lldap.yml --tags base
+#     ansible-playbook playbooks/deploy_lldap.yml --tags install
+#
+#   Single task scope (troubleshooting):
+#     ansible-playbook playbooks/deploy_lldap.yml --tags config
+#     ansible-playbook playbooks/deploy_lldap.yml --tags service
+#
+#   Dry run:
+#     ansible-playbook playbooks/deploy_lldap.yml --check --diff --tags config
+#
+# Tag index:
+#   provision        Play 1: full LXC lifecycle
+#   lxc_create       create container via PVE API
+#   lxc_start        start container
+#   lxc_wait         wait for SSH availability
+#   bootstrap        Play 2: full ansible-user setup
+#   bootstrap_wait   wait for initial SSH
+#   bootstrap_apt    apt update + base packages
+#   bootstrap_hostname  set hostname
+#   bootstrap_timezone  set timezone
+#   bootstrap_user   create ansible user + deploy key
+#   bootstrap_sudo   configure sudoers
+#   bootstrap_verify verify ansible SSH login works
+#   base             Play 3: full base hardening
+#   base_ufw         firewall rules
+#   base_fail2ban    SSH brute-force protection
+#   base_upgrades    unattended-upgrades
+#   base_rsyslog     Graylog log forwarding
+#   install          Play 4: full lldap installation
+#   lldap_user       system user and group
+#   lldap_dirs       directory creation
+#   binary           download and extract lldap binary
+#   config           render lldap_config.toml
+#   service          systemd unit, UFW ports, enable, start
+#   notify           Gotify notifier script and systemd unit
+---
+
+# ── Play 1: Provision LXC on lala008 ─────────────────────────────────────────
+# Runs against the PVE parent node (lala008).
+# LXC topology vars are read from host_vars/lldap.yml via hostvars.
+
+- name: Provision lldap LXC on lala008
+  hosts: lala008
+  gather_facts: false
+  connection: local
+  tags: [provision]
+
+  vars:
+    # The role runs on the PVE node but needs the LXC's topology vars.
+    # Source them from the lldap host_vars via hostvars lookup.
+    lxc_vmid: "{{ hostvars['lldap']['lxc_vmid'] }}"
+    lxc_hostname: "{{ hostvars['lldap']['lxc_hostname'] }}"
+    lxc_ip: "{{ hostvars['lldap']['lxc_ip'] }}"
+    lxc_gateway: "{{ hostvars['lldap']['lxc_gateway'] }}"
+
+  roles:
+    - role: proxmox_lxc
+
+
+# ── Play 2: Bootstrap ansible user ───────────────────────────────────────────
+# Runs as root — the ansible user does not exist yet on a fresh container.
+# After this play, all subsequent plays connect as ansible_user.
+
+- name: Bootstrap ansible user in lldap LXC
+  hosts: lldap
+  gather_facts: false
+  remote_user: root
+  tags: [bootstrap]
+
+  roles:
+    - role: debian_bootstrap
+
+
+# ── Play 3: Apply base Debian hardening ──────────────────────────────────────
+# Idempotent. Safe to re-run at any time.
+# lldap-specific UFW ports are opened in Play 4 after the service is defined.
+
+- name: Apply base Debian configuration to lldap
+  hosts: lldap
+  become: true
+  tags: [base]
+
+  roles:
+    - role: debian_base
+
+
+# ── Play 4: Install and configure lldap ──────────────────────────────────────
+# lldap-specific tasks only. Nothing here warrants a reusable role.
+
+- name: Install and configure lldap
+  hosts: lldap
+  become: true
+  tags: [install]
+
+  handlers:
+    - name: Restart lldap
+      ansible.builtin.systemd:
+        name: lldap
+        state: restarted
+
+  tasks:
+
+    - name: Create lldap system group
+      ansible.builtin.group:
+        name: lldap
+        system: true
+        state: present
+      tags: [install, lldap_user]
+
+    - name: Create lldap system user
+      ansible.builtin.user:
+        name: lldap
+        group: lldap
+        system: true
+        shell: /usr/sbin/nologin
+        home: "{{ lldap_data_dir }}"
+        create_home: false
+      tags: [install, lldap_user]
+
+    - name: Create lldap directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: lldap
+        group: lldap
+        mode: '0750'
+      loop:
+        - "{{ lldap_install_dir }}"
+        - "{{ lldap_data_dir }}"
+        - "{{ lldap_config_dir }}"
+      tags: [install, lldap_dirs]
+
+    - name: Download lldap binary archive
+      ansible.builtin.get_url:
+        url: "https://github.com/lldap/lldap/releases/download/{{ lldap_version }}/lldap-{{ lldap_version }}-x86_64-unknown-linux-musl.tar.gz"
+        dest: "/tmp/lldap-{{ lldap_version }}.tar.gz"
+        mode: '0644'
+      tags: [install, binary]
+
+    - name: Extract lldap binary
+      ansible.builtin.unarchive:
+        src: "/tmp/lldap-{{ lldap_version }}.tar.gz"
+        dest: "{{ lldap_install_dir }}"
+        remote_src: true
+        extra_opts: ['--strip-components=1']
+        creates: "{{ lldap_install_dir }}/lldap"
+      tags: [install, binary]
+
+    - name: Set lldap binary ownership and mode
+      ansible.builtin.file:
+        path: "{{ lldap_install_dir }}/lldap"
+        owner: lldap
+        group: lldap
+        mode: '0750'
+      tags: [install, binary]
+
+    - name: Deploy lldap configuration
+      ansible.builtin.template:
+        src: lldap_config.toml.j2
+        dest: "{{ lldap_config_dir }}/lldap_config.toml"
+        owner: lldap
+        group: lldap
+        mode: '0640'
+      notify: Restart lldap
+      tags: [install, config]
+
+    # ── Gotify notifier ───────────────────────────────────────────────────────
+    # Deployed before the lldap service unit so OnFailure= is resolvable
+    # at first service start.
+
+    - name: Deploy Gotify notifier script
+      ansible.builtin.template:
+        src: notify-gotify.j2
+        dest: /usr/local/bin/notify-gotify
+        owner: root
+        group: root
+        mode: '0755'
+      when: gotify_enabled
+      tags: [install, notify]
+
+    - name: Deploy Gotify notifier systemd unit
+      ansible.builtin.template:
+        src: notify-gotify@.service.j2
+        dest: /etc/systemd/system/notify-gotify@.service
+        owner: root
+        group: root
+        mode: '0644'
+      when: gotify_enabled
+      tags: [install, notify]
+
+    - name: Reload systemd to register notifier unit
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: gotify_enabled
+      tags: [install, notify]
+
+    # ── lldap service unit ────────────────────────────────────────────────────
+
+    - name: Deploy lldap systemd service unit
+      ansible.builtin.template:
+        src: lldap.service.j2
+        dest: /etc/systemd/system/lldap.service
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Restart lldap
+      tags: [install, service]
+
+    - name: Open LDAP port in UFW
+      community.general.ufw:
+        rule: allow
+        port: "{{ lldap_ldap_port | string }}"
+        proto: tcp
+        comment: lldap LDAP
+      tags: [install, service]
+
+    - name: Open web UI port in UFW
+      community.general.ufw:
+        rule: allow
+        port: "{{ lldap_http_port | string }}"
+        proto: tcp
+        comment: lldap web UI
+      tags: [install, service]
+
+    - name: Enable and start lldap service
+      ansible.builtin.systemd:
+        name: lldap
+        enabled: true
+        state: started
+        daemon_reload: true
+      tags: [install, service]

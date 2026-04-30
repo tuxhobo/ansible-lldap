@@ -1,0 +1,29 @@
+# inventories/group_vars/ldap_servers.yml
+---
+lldap_version:     "v0.6.1"        # pin explicitly, update deliberately
+lldap_install_dir: /opt/lldap
+lldap_data_dir:    /var/lib/lldap
+lldap_config_dir:  /etc/lldap
+
+lldap_http_port:  17170            # web UI
+lldap_ldap_port:  3890             # LDAP (non-TLS)
+lldap_ldaps_port: 6360             # LDAPS (TLS) — inactive until cert is in place
+
+lldap_base_dn:      "dc=home,dc=lan"   # adjust to your domain
+lldap_admin_dn:     "cn=admin,ou=people,{{ lldap_base_dn }}"
+lldap_admin_user:   admin
+lldap_admin_password: "{{ vault_lldap_admin_password }}"
+
+lldap_jwt_secret:    "{{ vault_lldap_jwt_secret }}"
+lldap_database_url:  "sqlite:///{{ lldap_data_dir }}/users.db?mode=rwc"
+
+# SMTP — disabled until an SMTP relay is available
+lldap_smtp_enable: false
+# lldap_smtp_server:   smtp.yourdomain.com
+# lldap_smtp_port:     587
+# lldap_smtp_user:     "{{ vault_lldap_smtp_user }}"
+# lldap_smtp_password: "{{ vault_lldap_smtp_password }}"
+# lldap_smtp_from:     "lldap@yourdomain.com"
+
+# Gotify — app token created manually in Gotify UI before deployment
+gotify_token: "{{ vault_gotify_lldap_token }}"

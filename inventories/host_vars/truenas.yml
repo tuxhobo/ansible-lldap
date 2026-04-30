@@ -1,0 +1,7 @@
+# inventories/group_vars/truenas.yml
+---
+ansible_user: ansible
+
+truenas_api_base:      "https://{{ ansible_host }}/api/v2.0"
+truenas_api_key:       "{{ vault_truenas_api_key }}"   # overridden per host in host_vars
+truenas_validate_certs: true        # set false only if self-signed and risk accepted

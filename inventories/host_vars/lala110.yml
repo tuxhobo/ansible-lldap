@@ -1,0 +1,3 @@
+# inventories/host_vars/lala110.yml
+---
+truenas_api_key: "{{ vault_lala110_api_key }}"

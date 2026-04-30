@@ -1,0 +1,17 @@
+# inventories/group_vars/lxc.yml
+# LXC containers inherit debian.yml for OS defaults.
+# This file covers provisioning defaults consumed by the proxmox_lxc role.
+# Topology values (vmid, ip, gateway) belong in host_vars, not here.
+---
+lxc_ostemplate: "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst"
+lxc_memory: 512
+lxc_swap: 512
+lxc_disk: "8" # size in GB — storage pool set in group_vars/pve.yml
+lxc_cores: 1
+lxc_unprivileged: true
+lxc_onboot: true
+lxc_features:
+  nesting: false
+
+lxc_nameserver: 10.0.0.10 # pihole
+lxc_searchdomain: local

@@ -1,0 +1,3 @@
+# inventories/host_vars/docker.yml
+---
+debian_release: trixie

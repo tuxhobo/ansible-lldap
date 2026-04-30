@@ -1,0 +1,15 @@
+# roles/proxmox_lxc/defaults/main.yml
+---
+# Mirrors group_vars/lxc.yml. Defined here to prevent undefined-variable errors
+# on partial runs. group_vars takes precedence at runtime.
+lxc_ostemplate:   "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst"
+lxc_memory:       512
+lxc_swap:         512
+lxc_disk:         "8"
+lxc_cores:        1
+lxc_unprivileged: true
+lxc_onboot:       true
+lxc_nameserver:   "10.0.0.10"
+lxc_searchdomain: "local"
+lxc_features:
+  nesting: true

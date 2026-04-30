@@ -1,0 +1,19 @@
+# /etc/systemd/system/notify-gotify@.service
+# Managed by Ansible — do not edit manually
+#
+# Parameterized oneshot unit called by OnFailure= in service units.
+# %i receives the name of the failed service.
+# Example trigger in a service unit:
+#   [Unit]
+#   OnFailure=notify-gotify@%n.service
+
+[Unit]
+Description=Gotify failure notification for %i
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/notify-gotify \
+  "Service failure: %i on {{ inventory_hostname }}" \
+  "systemd reports %i has failed. Check: journalctl -u %i" \
+  7

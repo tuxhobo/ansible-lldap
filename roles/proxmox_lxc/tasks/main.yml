@@ -1,0 +1,52 @@
+# roles/proxmox_lxc/tasks/main.yml
+# Creates an LXC container via the PVE API, starts it, and waits for SSH.
+# Executes on the PVE parent node (lala008).
+# Container topology vars are passed in from the play-level vars block in
+# deploy_lldap.yml via hostvars['lldap'].
+---
+
+- name: Create LXC container
+  community.proxmox.proxmox:
+    api_host:         "{{ pve_api_host }}"
+    api_user:         "{{ pve_api_user }}"
+    api_token_id:     "{{ pve_api_token_id }}"
+    api_token_secret: "{{ pve_api_token_secret }}"
+    node:             "{{ inventory_hostname }}"
+    vmid:             "{{ lxc_vmid }}"
+    hostname:         "{{ lxc_hostname }}"
+    ostemplate:       "{{ lxc_ostemplate }}"
+    password:         "{{ vault_lxc_root_password }}"
+    pubkey:           "{{ lookup('file', ansible_ssh_private_key_file + '.pub') }}"
+    storage:          "{{ pve_storage_local }}"
+    disk:             "{{ pve_storage_local }}:{{ lxc_disk }}"
+    memory:           "{{ lxc_memory }}"
+    swap:             "{{ lxc_swap }}"
+    cores:            "{{ lxc_cores }}"
+    unprivileged:     "{{ lxc_unprivileged }}"
+    onboot:           "{{ lxc_onboot }}"
+    netif:
+      net0: "name=eth0,bridge={{ pve_network_bridge }},ip={{ lxc_ip }},gw={{ lxc_gateway }}"
+    nameserver:   "{{ lxc_nameserver }}"
+    searchdomain: "{{ lxc_searchdomain }}"
+    features:     "nesting={{ lxc_features.nesting | lower }}"
+    state: present
+  tags: [provision, lxc_create]
+
+- name: Start LXC container
+  community.proxmox.proxmox:
+    api_host:         "{{ pve_api_host }}"
+    api_user:         "{{ pve_api_user }}"
+    api_token_id:     "{{ pve_api_token_id }}"
+    api_token_secret: "{{ pve_api_token_secret }}"
+    node:             "{{ inventory_hostname }}"
+    vmid:             "{{ lxc_vmid }}"
+    state: started
+  tags: [provision, lxc_start]
+
+- name: Wait for SSH on LXC container
+  ansible.builtin.wait_for:
+    host:    "{{ lxc_ip.split('/')[0] }}"
+    port:    22
+    timeout: 120
+    delay:   5
+  tags: [provision, lxc_wait]

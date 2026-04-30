@@ -1,0 +1,9 @@
+# roles/debian_bootstrap/defaults/main.yml
+---
+ansible_ssh_public_key_file: "/home/ted/.ssh/ansible_pbs_key.pub"
+
+bootstrap_base_packages:
+  - curl
+  - ca-certificates
+  - sudo
+  - python3

@@ -1,0 +1,20 @@
+# inventories/group_vars/debian.yml
+---
+ansible_python_interpreter: /usr/bin/python3
+
+debian_release: bookworm            # default; host_vars/docker.yml overrides to trixie
+
+apt_cache_valid_time: 3600
+
+base_packages:
+  - curl
+  - wget
+  - ca-certificates
+  - gnupg
+  - lsb-release
+  - sudo
+  - ufw
+  - unattended-upgrades
+  - apt-listchanges
+  - htop
+  - vim
