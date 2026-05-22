@@ -33,7 +33,12 @@ Complete every item before running the playbook. Do not skip.
 ssh root@10.0.0.8 pct list
 ```
 
-Confirm VMID `1008009` is not in use. If it is, update `inventories/host_vars/lldap.yml`
+Confirm VMID `1008009` is not in use. it may be in use for one of 2 reasons:
+  1. The lldap lxc container is already running
+  2. Something else has taken this VMID.
+
+If a new applicatin occupies VMID 1008009, then update 
+`inventories/host_vars/lldap.yml`
 with a free ID before proceeding.
 
 ### 2. Confirm the Debian 13 template is available on lala008
@@ -46,23 +51,10 @@ Expected output contains: `debian-13-standard_13.x-1_amd64.tar.zst`
 
 If missing, download it from the PVE web UI: **lala008 → local → CT Templates → Templates → debian-13-standard**.
 
-### 3. Verify PVE API token is working
+### 3. Confirm vault is accessible
 
 ```bash
-curl -k -X GET "https://10.0.0.8:8006/api2/json/nodes" \
-  -H 'Authorization: PVEAPIToken=ansible@pam!automation=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx' \
-  | python3 -m json.tool | grep -B4 status
-```
-
-Expected: `"status": "online"` for lala008.
-
-If this fails, check `inventories/group_vars/vault.yml` and `inventories/group_vars/pve.yml`
-for token ID and user alignment.
-
-### 4. Confirm vault is accessible
-
-```bash
-ansible-vault view inventories/group_vars/vault.yml
+ansible-vault view inventories/group_vars/all/vault.yml
 ```
 
 Must decrypt without error. If the vault password file path in `ansible.cfg` is wrong
@@ -72,6 +64,23 @@ or the file is missing:
 echo "your-vault-password" > ~/.ansible/.vault_pass_lldap
 chmod 600 ~/.ansible/.vault_pass_lldap
 ```
+
+Copy the value of 'vault_pve_api_token_secret' for the next step.
+
+### 4. Verify PVE API token is working
+
+```bash
+curl -k -X GET "https://10.0.0.8:8006/api2/json/nodes" \
+  -H 'Authorization: PVEAPIToken=ansible@pam!automation=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx' \
+  | python3 -m json.tool | grep -B4 status
+```
+Replace "xxx...xxx" with the inventory value of 'vault_pve_api_token_secret' shown in step 3.
+
+Expected: `"status": "online"` for lala008.
+
+If this fails, check `inventories/group_vars/all/vault.yml`
+for token ID alignment.
+
 
 ### 5. Confirm IP 10.0.0.9 is unused
 
@@ -105,7 +114,7 @@ Confirm `lldap` appears under `lxc`, `ldap_servers`, and `debian` groups.
 ### 8. Confirm secrets are populated
 
 ```bash
-ansible-vault view inventories/group_vars/vault.yml | grep CHANGEME
+ansible-vault view inventories/group_vars/all/vault.yml | grep CHANGEME
 ```
 
 Empty output means all secrets are set. Generate `vault_lldap_jwt_secret` if not yet done:
@@ -131,7 +140,7 @@ This step is manual. The token must exist in vault before the playbook runs.
 5. Add the token to vault:
 
 ```bash
-ansible-vault edit inventories/group_vars/vault.yml
+ansible-vault edit inventories/group_vars/all/vault.yml
 ```
 
 Set `vault_gotify_lldap_token` to the copied token value.
@@ -214,12 +223,17 @@ Run the following as root on lala008:
 
 ```bash
 pct exec 1008009 -- bash -c "
+  apt update &&
+  apt upgrade -y &&
+  apt install -y sudo &&
   useradd -m -s /bin/bash ansible &&
   mkdir -p /home/ansible/.ssh &&
   chmod 700 /home/ansible/.ssh &&
   echo 'PASTE_ANSIBLE_PUBLIC_KEY_HERE' > /home/ansible/.ssh/authorized_keys &&
   chmod 600 /home/ansible/.ssh/authorized_keys &&
   chown -R ansible:ansible /home/ansible/.ssh &&
+  usermod -aG sudo ansible &&
+  mkdir -p /etc/sudoers.d &&
   echo 'ansible ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/ansible &&
   chmod 440 /etc/sudoers.d/ansible
 "
@@ -235,7 +249,7 @@ cat ~/.ssh/ansible_pbs_key.pub
 Verify the ansible user is reachable before proceeding:
 
 ```bash
-ssh ansible@10.0.0.9 sudo whoami
+ssh -i ~/.ssh/ansible_pbs_key ansible@10.0.0.9 sudo whoami
 # expected: root
 ```
 
@@ -245,7 +259,12 @@ If this fails, do not continue. Check the key and sudoers entry inside the conta
 pct exec 1008009 -- cat /home/ansible/.ssh/authorized_keys
 pct exec 1008009 -- cat /etc/sudoers.d/ansible
 ```
-
+Check ability of ansible to reach the container using inventory values:
+```bash
+ansible lldap -m ping
+# expected pong
+```
+If this fails, do not continue. Check inventory values for lldap host.
 ---
 
 ### Phase 2 — Bootstrap
@@ -257,10 +276,9 @@ ansible-playbook playbooks/deploy_lldap.yml --tags bootstrap
 Verify before continuing:
 
 ```bash
-ssh ansible@10.0.0.9 sudo ufw status
-# expected: ufw is inactive (UFW configured in Phase 3)
-ssh ansible@10.0.0.9 hostname
-# expected: lldap
+# timezone is set
+ssh -i ~/.ssh/ansible_pbs_key -i ~/.ssh/ansible_pbs_key ansible@10.0.0.9 timedatectl show --property=Timezone
+# expected: Timezone=America/New_York
 ```
 
 ---
@@ -274,9 +292,9 @@ ansible-playbook playbooks/deploy_lldap.yml --tags base
 Verify before continuing:
 
 ```bash
-ssh ansible@10.0.0.9 sudo ufw status
+ssh -i ~/.ssh/ansible_pbs_key ansible@10.0.0.9 sudo ufw status
 # expected: Status: active, with SSH rule present
-ssh ansible@10.0.0.9 sudo systemctl is-active rsyslog
+ssh -i ~/.ssh/ansible_pbs_key ansible@10.0.0.9 sudo systemctl is-active rsyslog
 # expected: active
 ```
 
@@ -339,7 +357,7 @@ ansible-playbook playbooks/deploy_lldap.yml --tags install --step
 ### 1. Confirm lldap service is running
 
 ```bash
-ssh ansible@10.0.0.9 sudo systemctl status lldap
+ssh ansible@10.0.0.9 -i ~/.ssh/ansible_pbs_key sudo systemctl status lldap
 ```
 
 Expected: `active (running)`.
@@ -367,7 +385,7 @@ Expected: `Connection to 10.0.0.9 3890 port [tcp/*] succeeded!`
 ### 4. Confirm UFW rules are correct
 
 ```bash
-ssh ansible@10.0.0.9 sudo ufw status verbose
+ssh -i ~/.ssh/ansible_pbs_key ansible@10.0.0.9 sudo ufw status verbose
 ```
 
 Expected rules present:
@@ -391,7 +409,9 @@ Expected: lldap dashboard loads. User list shows the default admin account.
 ### 6. Test Gotify notifier manually
 
 ```bash
-ssh ansible@10.0.0.9 sudo /usr/local/bin/notify-gotify "lldap test" "Notifier working" 5
+ssh ansible@10.0.0.9 '/usr/local/bin/notify-gotify "lldap test" "Notifier working" 5'
+
+ssh -i ~/.ssh/ansible_pbs_key ansible@10.0.0.9 '/usr/local/bin/notify-gotify "lldap test" "Notifier working" 5'
 ```
 
 Expected: notification appears in Gotify at `http://10.0.0.6`.
@@ -399,7 +419,7 @@ Expected: notification appears in Gotify at `http://10.0.0.6`.
 If nothing arrives, verify the token rendered correctly:
 
 ```bash
-ssh ansible@10.0.0.9 sudo grep GOTIFY_TOKEN /usr/local/bin/notify-gotify
+ssh -i ~/.ssh/ansible_pbs_key ansible@10.0.0.9 sudo grep GOTIFY_TOKEN /usr/local/bin/notify-gotify
 ```
 
 Confirm Gotify is reachable from the LXC:
@@ -414,7 +434,7 @@ be tested retroactively.
 ### 7. Confirm Gotify notifier systemd unit is registered
 
 ```bash
-ssh ansible@10.0.0.9 sudo systemctl status "notify-gotify@lldap.service"
+ssh -i ~/.ssh/ansible_pbs_key ansible@10.0.0.9 sudo systemctl status "notify-gotify@lldap.service"
 ```
 
 Expected: unit is recognized by systemd. `inactive/dead` is correct — it only runs on failure.
@@ -422,7 +442,7 @@ Expected: unit is recognized by systemd. `inactive/dead` is correct — it only 
 ### 8. Confirm rsyslog is forwarding to Graylog
 
 ```bash
-ssh ansible@10.0.0.9 sudo logger -t ansible-test "lldap post-deploy test message"
+ssh -i ~/.ssh/ansible_pbs_key ansible@10.0.0.9 sudo logger -t ansible-test "lldap post-deploy test message"
 ```
 
 Check Graylog (`http://10.0.0.104:9000`) for a message with source `lldap` and tag

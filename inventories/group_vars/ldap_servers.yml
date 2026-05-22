@@ -1,6 +1,6 @@
 # inventories/group_vars/ldap_servers.yml
 ---
-lldap_version:     "v0.6.1"        # pin explicitly, update deliberately
+lldap_version:     "v0.6.3"        # pin explicitly, update deliberately
 lldap_install_dir: /opt/lldap
 lldap_data_dir:    /var/lib/lldap
 lldap_config_dir:  /etc/lldap

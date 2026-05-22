@@ -13,7 +13,7 @@ Type=simple
 User=lldap
 Group=lldap
 ExecStart={{ lldap_install_dir }}/lldap run --config-file {{ lldap_config_dir }}/lldap_config.toml
-WorkingDirectory={{ lldap_data_dir }}
+WorkingDirectory={{ lldap_install_dir }}
 
 Restart=on-failure
 RestartSec=5

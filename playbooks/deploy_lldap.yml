@@ -74,7 +74,7 @@
 - name: Bootstrap ansible user in lldap LXC
   hosts: lldap
   gather_facts: false
-  remote_user: root
+  become: true
   tags: [bootstrap]
 
   roles:
@@ -142,7 +142,7 @@
 
     - name: Download lldap binary archive
       ansible.builtin.get_url:
-        url: "https://github.com/lldap/lldap/releases/download/{{ lldap_version }}/lldap-{{ lldap_version }}-x86_64-unknown-linux-musl.tar.gz"
+        url: "https://github.com/lldap/lldap/releases/download/{{ lldap_version }}/amd64-lldap.tar.gz"
         dest: "/tmp/lldap-{{ lldap_version }}.tar.gz"
         mode: '0644'
       tags: [install, binary]
